@@ -425,10 +425,57 @@ LED brightness is set once at startup from `CARPEDIEM_MATRIX_BRIGHTNESS_PERCENT`
 ## UPS power-loss shutdown
 
 A Geekworm X-UPS's PLD (Power Loss Detection) pin is wired to GPIO23
-(physical pin 16). When mains power is lost and the UPS switches to
+(physical pin 16) with a blue wire (not to be confused with the blue SDA
+wire on pin 3 for the I2C sensors). When mains power is lost and the UPS switches to
 battery, it drives that pin to its active level; `ups_monitor.py` treats
 that as "shut down now" - there's no way to read remaining battery
 capacity from the Pi side, so any power loss is treated as urgent.
+
+### Cutting and restoring the UPS output (SW header)
+
+A halted Pi 4 can't switch off its own 5V, and the UPS keeps supplying it
+after `shutdown -h now`, so the Pi would never reboot when mains returns. The
+fix is to make the UPS cut its own output after the Pi has halted, and to
+"press its button" again when mains comes back. Both use the UPS's second
+header (5VO / GND / GND / SW), whose SW pin mirrors the onboard push button
+(grounded briefly = short press = on; held 3 s or more = off). Needs two
+changes on the UPS board and Pi:
+
+- **Remove the AL_ON (always-on) jumper.** With it set, the button/SW input is
+  ignored in every state (tested, on battery too), so neither circuit below
+  would do anything.
+- **Cut (Pi -> UPS):** the orange wire runs from GPIO26 (physical pin 37,
+  active high) through a ~1k ohm resistor to the base of a small NPN
+  transistor (2N2222/BC547). Emitter -> UPS GND, collector -> UPS SW. A
+  `config.txt` line makes the kernel drive GPIO26 high at the very end of a
+  halt and leave it there, which looks like a long press, so the UPS cuts its
+  output (nothing in `ups_monitor.py` drives this pin):
+
+  ```
+  dtoverlay=gpio-poweroff,gpio_pin=26,active_low=0
+  ```
+
+  Check the polarity before trusting it: with the wrong one, the pin idles in
+  the "pressed" state while the Pi is running.
+- **Restore (boat 12V -> UPS):** the Pi is dead by then, so this can't be
+  software. As built, it is a small chain powered from the boat's switched
+  12V (the dashboard switch), with the blocks labelled A-D in the photo:
+  - **A** - terminal block that splits the switched 12V to the UPS and to B.
+  - **B** - 12V timer/relay module, set to mode **F2**. Its pot is at 0.1 s,
+    but the relay still stayed closed longer than that, so the UPS read it as
+    a long press ("off") instead of a short one ("on").
+  - **C** - the fix: relay COM -> 2.2 uF capacitor -> UPS SW, with relay NO ->
+    UPS GND and a 1 Mohm bleeder resistor across the capacitor (capacitor +
+    on the SW side). The capacitor turns the relay closing into one short
+    pulse on SW, however long the relay stays closed, which powers the UPS
+    and so the Pi back on.
+  - **D** - the transistor board for the cut path above.
+
+  The cable to the UPS's SW header has GND on the **white** wire, not black.
+  Both circuits share the UPS GND and each only pulls SW low (neither drives it
+  high). With the Pi off, the display goes into power save and draws about
+  0.4 W. Pulsing the display's own power button to switch it fully off is not
+  implemented.
 
 Enable it with `CARPEDIEM_USE_UPS_MONITOR=true` (off by default, and
 forced off under `CARPEDIEM_DO_FAKE`, same as the RTC/matrix). On
