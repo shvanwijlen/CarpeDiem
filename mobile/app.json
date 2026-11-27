@@ -2,7 +2,7 @@
   "expo": {
     "name": "Carpe Diem Boats",
     "slug": "carpediem",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -42,6 +42,17 @@
     "plugins": [
       "expo-font",
       "expo-secure-store",
+      [
+        "react-native-watch-connectivity-expo",
+        {
+          "name": "CarpeDiemWatch",
+          "displayName": "Carpe Diem",
+          "bundleId": "com.vanwijlen.carpediem",
+          "sourceDir": "./watchos/CarpeDiemWatch",
+          "deploymentTarget": "10.0",
+          "frameworks": ["WatchConnectivity"]
+        }
+      ],
       [
         "expo-local-authentication",
         {

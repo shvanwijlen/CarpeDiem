@@ -80,6 +80,33 @@ Browsers block calls to the Pi (CORS), so use Demo mode there.
   strip, tab bar)
 - `src/screens/` - one file per tab, plus the settings sheet
 
+## Apple Watch companion
+
+The iPhone app sends a small watch payload through `WCSession` whenever the
+store state changes. The watch app has watch-optimized pages for navigation,
+stability, and temperatures. It does not keep its own data-store account or
+API key; it relies on the iPhone for store access.
+
+The native watch source is in [`watchos/CarpeDiemWatch`](./watchos/CarpeDiemWatch).
+Expo generates the watch target and embeds it in the iOS app during EAS/macOS
+prebuild through `react-native-watch-connectivity-expo`. Native project
+generation and Apple Watch builds require macOS and Xcode:
+
+```
+npx expo prebuild --platform ios
+npx pod-install
+open ios/*.xcworkspace
+```
+
+In Xcode, select the iOS app scheme and an iPhone/paired-Watch destination,
+then build and run. The watch target should appear automatically as
+`CarpeDiemWatch`.
+
+The watch companion is included in app version 1.4.0. To distribute it, commit
+and push the changes, create and push the matching `v1.4.0` git tag, then run
+the iOS EAS build and submit that new build in App Store Connect. The already
+submitted 1.3.0 build does not include the watch app.
+
 ## Version
 
 The app's version is the Pi app's version: the git tag (`v1.2.0` -> `1.2.0`, the

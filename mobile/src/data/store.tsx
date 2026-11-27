@@ -1,10 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Platform } from 'react-native';
+import { updateApplicationContext } from 'react-native-watch-connectivity-expo/build/application-context';
 
 import { demoData, demoSystem, demoVessels } from './demo';
 import { loadSecret, saveSecret } from './secure';
 import { createSource, isFresh } from './source';
 import type { CarpeData, ConnectionStatus, Settings, SystemMetrics, VesselsPayload } from './types';
+import { buildWatchPayload } from './watch';
 
 const STORAGE_KEY = 'carpediem.settings.v1';
 // The Pi pushes to the store about every 10 s, so polling faster than this gains nothing.
@@ -102,7 +105,6 @@ export function CarpeProvider({ children }: { children: React.ReactNode }) {
         clearInterval(id);
       };
     }
-
     const source = createSource(settings);
     let inFlight = false;
     const poll = async () => {
@@ -139,6 +141,20 @@ export function CarpeProvider({ children }: { children: React.ReactNode }) {
       clearInterval(id);
     };
   }, [loaded, settings.demo, settings.storeUrl, settings.readKey]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !loaded) return;
+    try {
+      updateApplicationContext(buildWatchPayload({
+        data,
+        status,
+        lastUpdated,
+        timestamp: Date.now(),
+      }));
+    } catch {
+      // Watch updates are optional; keep the iPhone app independent of it.
+    }
+  }, [data, status, lastUpdated, loaded]);
 
   const value = useMemo(
     () => ({ data, vessels, system, status, lastUpdated, error, ready: loaded, settings, saveSettings }),
