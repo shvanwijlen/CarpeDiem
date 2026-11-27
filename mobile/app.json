@@ -13,6 +13,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.vanwijlen.carpediem",
+	  "appleTeamId": "788SJ4Y67L",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocalNetworkUsageDescription": "Carpe Diem connects to the Raspberry Pi on your boat's network to show its live camera views.",
