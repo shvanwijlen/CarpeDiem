@@ -43,6 +43,7 @@
     "plugins": [
       "expo-font",
       "expo-secure-store",
+      "./plugins/withWatchTargetSigning",
       [
         "react-native-watch-connectivity-expo",
         {
