@@ -92,6 +92,9 @@ Expo generates the watch target and embeds it in the iOS app during EAS/macOS
 prebuild through `react-native-watch-connectivity-expo`. Native project
 generation and Apple Watch builds require macOS and Xcode:
 
+The watch target is also declared in `extra.eas.build.experimental.ios.appExtensions`
+so EAS provisions a separate App Store profile for its `.watchkitapp` bundle ID.
+
 ```
 npx expo prebuild --platform ios
 npx pod-install

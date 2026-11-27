@@ -72,7 +72,19 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "25f0abb5-4b09-407d-b3b4-bdf825db11f8"
+        "projectId": "25f0abb5-4b09-407d-b3b4-bdf825db11f8",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "CarpeDiemWatch",
+                  "bundleIdentifier": "com.vanwijlen.carpediem.watchkitapp"
+                }
+              ]
+            }
+          }
+        }
       }
     },
     "owner": "shvanwijlens-team"
