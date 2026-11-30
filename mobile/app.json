@@ -43,6 +43,12 @@
     "plugins": [
       "expo-font",
       "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "grid-alerts"
+        }
+      ],
       "./plugins/withWatchTargetSigning",
       [
         "react-native-watch-connectivity-expo",

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Panel } from '../components/ui';
 import { ago } from '../data/format';
+import { parseAlarmTime } from '../data/gridAlerts';
 import { fetchJson } from '../data/http';
 import { StoreSource } from '../data/source';
 import { normalizeBaseUrl, useCarpe } from '../data/store';
@@ -66,13 +67,16 @@ function TextField({
 }
 
 export function SettingsModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { settings, saveSettings } = useCarpe();
+  const { settings, saveSettings, gridAlertError } = useCarpe();
   const [storeUrl, setStoreUrl] = useState(settings.storeUrl);
   const [readKey, setReadKey] = useState(settings.readKey);
   const [piUrl, setPiUrl] = useState(settings.piUrl);
   const [piApiKey, setPiApiKey] = useState(settings.piApiKey);
   const [appLock, setAppLock] = useState(settings.appLock);
   const [demo, setDemo] = useState(settings.demo);
+  const [gridAlarmEnabled, setGridAlarmEnabled] = useState(settings.gridAlarmEnabled);
+  const [gridAlarmStart, setGridAlarmStart] = useState(settings.gridAlarmStart);
+  const [gridAlarmEnd, setGridAlarmEnd] = useState(settings.gridAlarmEnd);
   const [testStoreResult, setTestStoreResult] = useState<TestResult | null>(null);
   const [testPiResult, setTestPiResult] = useState<TestResult | null>(null);
 
@@ -84,6 +88,9 @@ export function SettingsModal({ visible, onClose }: { visible: boolean; onClose:
       setPiApiKey(settings.piApiKey);
       setAppLock(settings.appLock);
       setDemo(settings.demo);
+      setGridAlarmEnabled(settings.gridAlarmEnabled);
+      setGridAlarmStart(settings.gridAlarmStart);
+      setGridAlarmEnd(settings.gridAlarmEnd);
       setTestStoreResult(null);
       setTestPiResult(null);
     }
@@ -96,6 +103,27 @@ export function SettingsModal({ visible, onClose }: { visible: boolean; onClose:
       storeUrl.trim() ? testStore(storeUrl, readKey).then(setTestStoreResult) : Promise.resolve(),
       piUrl.trim() ? testPi(piUrl, piApiKey).then(setTestPiResult) : Promise.resolve(),
     ]);
+  };
+
+  const save = () => {
+    const start = parseAlarmTime(gridAlarmStart);
+    const end = parseAlarmTime(gridAlarmEnd);
+    if (start === null || end === null || start === end) {
+      Alert.alert('Invalid alarm window', 'Enter two different times in 24-hour HH:MM format, for example 09:00 and 22:00.');
+      return;
+    }
+    saveSettings({
+      storeUrl,
+      readKey,
+      piUrl,
+      piApiKey,
+      appLock,
+      demo,
+      gridAlarmEnabled,
+      gridAlarmStart,
+      gridAlarmEnd,
+    });
+    onClose();
   };
 
   return (
@@ -165,6 +193,55 @@ export function SettingsModal({ visible, onClose }: { visible: boolean; onClose:
                 </View>
               ) : null}
 
+              {Platform.OS !== 'web' ? (
+                <View style={{ gap: 10 }}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>GRID LOSS / RESTORE ALARM</Text>
+                      <Text style={styles.hint}>
+                        Push alerts are sent by the store and appear on iPhone or Apple Watch according to Apple notification settings.
+                      </Text>
+                    </View>
+                    <Switch
+                      value={gridAlarmEnabled}
+                      onValueChange={setGridAlarmEnabled}
+                      trackColor={{ true: colors.accent, false: colors.border }}
+                      thumbColor="#fff"
+                    />
+                  </View>
+                  <View style={styles.timeRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.hint}>START</Text>
+                      <TextInput
+                        value={gridAlarmStart}
+                        onChangeText={setGridAlarmStart}
+                        maxLength={5}
+                        keyboardType="numbers-and-punctuation"
+                        placeholder="09:00"
+                        placeholderTextColor={colors.textDim}
+                        style={styles.input}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.hint}>END</Text>
+                      <TextInput
+                        value={gridAlarmEnd}
+                        onChangeText={setGridAlarmEnd}
+                        maxLength={5}
+                        keyboardType="numbers-and-punctuation"
+                        placeholder="22:00"
+                        placeholderTextColor={colors.textDim}
+                        style={styles.input}
+                      />
+                    </View>
+                  </View>
+                  <Text style={styles.hint}>
+                    Uses this device's local time. Alerts outside the window are held and summarized when it opens.
+                  </Text>
+                  {gridAlertError ? <Text style={[styles.test, { color: colors.danger }]}>{gridAlertError}</Text> : null}
+                </View>
+              ) : null}
+
               <View style={styles.rowBetween}>
                 <Pressable style={[styles.button, styles.buttonGhost]} onPress={runTest} disabled={demo}>
                   <Text style={[styles.buttonText, { color: colors.secondary }]}>TEST</Text>
@@ -174,10 +251,7 @@ export function SettingsModal({ visible, onClose }: { visible: boolean; onClose:
                 </Pressable>
                 <Pressable
                   style={[styles.button, { backgroundColor: colors.accent }]}
-                  onPress={() => {
-                    saveSettings({ storeUrl, readKey, piUrl, piApiKey, appLock, demo });
-                    onClose();
-                  }}
+                  onPress={save}
                 >
                   <Text style={[styles.buttonText, { color: '#000' }]}>SAVE</Text>
                 </Pressable>
@@ -194,6 +268,7 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#000000AA' },
   sheet: { margin: 12, marginBottom: 28 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  timeRow: { flexDirection: 'row', gap: 10 },
   label: { fontFamily: fonts.labelBold, fontSize: 12, letterSpacing: 2.4, color: colors.text },
   hint: { fontFamily: fonts.body, fontSize: 12, color: colors.textDim, marginTop: 2 },
   input: {

@@ -7,7 +7,11 @@ import { Platform } from 'react-native';
 
 // SecureStore keys: letters, digits, '.', '-', '_' only. 'pi' keeps the key name
 // the app used before the data store existed (it was the Pi's API key then too).
-const KEYS = { pi: 'carpediem.apikey', store: 'carpediem.storekey' } as const;
+const KEYS = {
+  pi: 'carpediem.apikey',
+  store: 'carpediem.storekey',
+  'grid-push': 'carpediem.gridpush',
+} as const;
 export type SecretName = keyof typeof KEYS;
 
 export async function loadSecret(name: SecretName): Promise<string> {

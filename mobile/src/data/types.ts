@@ -51,4 +51,7 @@ export interface Settings {
   piApiKey: string; // the Pi's WEBSERVER_API_KEY, if it has one (live camera only) - Keychain too
   appLock: boolean; // ask for Face ID / passcode to open the app (live mode only)
   demo: boolean;
+  gridAlarmEnabled: boolean;
+  gridAlarmStart: string;
+  gridAlarmEnd: string;
 }

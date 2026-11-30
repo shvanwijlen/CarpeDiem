@@ -71,6 +71,7 @@ def build_grid_notification(
         "body": body[:240],
         "sound": "default",
         "priority": "high",
+        "channelId": "grid-alerts",
         "data": {
             "type": "grid-transition",
             "events": [

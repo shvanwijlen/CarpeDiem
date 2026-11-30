@@ -162,7 +162,7 @@ class SqliteStorage(Storage):
             row = db.execute(
                 "SELECT enabled, last_event_id FROM grid_subscription WHERE token = ?", (token,)
             ).fetchone()
-            cursor = latest if row is None or not enabled else row[1]
+            cursor = latest if row is None or not enabled or not row[0] else row[1]
             db.execute(
                 "INSERT INTO grid_subscription "
                 "(token, enabled, start_minute, end_minute, timezone, last_event_id) "

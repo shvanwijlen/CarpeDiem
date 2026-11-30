@@ -160,6 +160,24 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         await self.push({"Active input source": 1})
         self.assertEqual(self.pushes, [])
 
+    async def test_disabled_alarm_skips_events_and_does_not_replay_them(self):
+        subscription = {
+            "token": "ExponentPushToken[test-device]",
+            "enabled": False,
+            "start_minute": 0,
+            "end_minute": 1439,
+            "timezone": "UTC",
+        }
+        await self.client.put("/v1/grid-alert/subscription", json=subscription, headers=READ)
+        await self.push({"Active input source": 1})
+        await self.push({"Active input source": 2})
+        self.assertEqual(self.pushes, [])
+
+        subscription["enabled"] = True
+        await self.client.put("/v1/grid-alert/subscription", json=subscription, headers=READ)
+        await self.push({"Active input source": 1})
+        self.assertEqual([item[1]["title"] for item in self.pushes], ["Grid restored"])
+
     async def test_after_hours_events_are_summarized_at_next_window(self):
         subscription = {
             "token": "ExponentPushToken[test-device]",
@@ -169,12 +187,13 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             "timezone": "UTC",
         }
         await self.client.put("/v1/grid-alert/subscription", json=subscription, headers=READ)
+        day_start = int(self.clock.now // DAY) * DAY
+        self.clock.now = day_start + 1 * 3600 + 46 * 60
         await self.push({"Active input source": 1})
         await self.push({"Active input source": 2})
         await self.push({"Active input source": 1})
         self.assertEqual(self.pushes, [])
 
-        day_start = int(self.clock.now // DAY) * DAY
         self.clock.now = day_start + 9 * 3600
         await self.client.put("/v1/grid-alert/subscription", json=subscription, headers=READ)
         self.assertEqual(len(self.pushes), 1)
@@ -328,6 +347,27 @@ class GridWindowTests(unittest.TestCase):
         self.assertTrue(in_alarm_window(epoch(23, 0), "UTC", 1320, 540))
         self.assertTrue(in_alarm_window(epoch(8, 59), "UTC", 1320, 540))
         self.assertFalse(in_alarm_window(epoch(9, 0), "UTC", 1320, 540))
+
+
+class GridPersistenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pending_transition_survives_storage_reopen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "store.db")
+            token = "ExponentPushToken[test-device]"
+            first = SqliteStorage(path)
+            await first.open()
+            await first.upsert_grid_subscription(token, True, 540, 1320, "UTC")
+            await first.put_state(100, {"data": {}}, False, grid_status=True)
+            await first.put_state(101, {"data": {}}, False, grid_status=False)
+            await first.close()
+
+            reopened = SqliteStorage(path)
+            await reopened.open()
+            try:
+                events = await reopened.grid_events_after(token)
+                self.assertEqual([event.transition for event in events], ["lost"])
+            finally:
+                await reopened.close()
 
 
 if __name__ == "__main__":

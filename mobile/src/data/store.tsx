@@ -1,9 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { updateApplicationContext } from 'react-native-watch-connectivity-expo/build/application-context';
 
 import { demoData, demoSystem, demoVessels } from './demo';
+import { syncGridAlertSubscription } from './gridAlerts';
 import { loadSecret, saveSecret } from './secure';
 import { createSource, isFresh } from './source';
 import type { CarpeData, ConnectionStatus, Settings, SystemMetrics, VesselsPayload } from './types';
@@ -14,9 +17,28 @@ const STORAGE_KEY = 'carpediem.settings.v1';
 const LIVE_POLL_MS = 5000;
 const DEMO_POLL_MS = 1000;
 
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
 // Starts in demo mode so the very first launch already shows something
 // (and so App Store review, which can't reach a private boat, can use it).
-const DEFAULT_SETTINGS: Settings = { storeUrl: '', readKey: '', piUrl: '', piApiKey: '', appLock: true, demo: true };
+const DEFAULT_SETTINGS: Settings = {
+  storeUrl: '',
+  readKey: '',
+  piUrl: '',
+  piApiKey: '',
+  appLock: true,
+  demo: true,
+  gridAlarmEnabled: true,
+  gridAlarmStart: '09:00',
+  gridAlarmEnd: '22:00',
+};
 const EMPTY_VESSELS: VesselsPayload = { max_range_km: 5, vessels: [] };
 
 interface CarpeContext {
@@ -26,6 +48,7 @@ interface CarpeContext {
   status: ConnectionStatus;
   lastUpdated: number | null; // when the boat last reported (not when this app last polled)
   error: string | null;
+  gridAlertError: string | null;
   ready: boolean; // saved settings have been loaded
   settings: Settings;
   saveSettings: (s: Settings) => void;
@@ -50,6 +73,7 @@ export function CarpeProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [gridAlertError, setGridAlertError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([AsyncStorage.getItem(STORAGE_KEY).catch(() => null), loadSecret('store'), loadSecret('pi')])
@@ -143,6 +167,88 @@ export function CarpeProvider({ children }: { children: React.ReactNode }) {
   }, [loaded, settings.demo, settings.storeUrl, settings.readKey]);
 
   useEffect(() => {
+    if (!loaded || Platform.OS === 'web') return;
+    let cancelled = false;
+
+    const syncGridAlerts = async (requestPermission: boolean) => {
+      try {
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync('grid-alerts', {
+            name: 'Grid alerts',
+            importance: Notifications.AndroidImportance.MAX,
+            sound: 'default',
+            vibrationPattern: [0, 250, 250, 250],
+          });
+        }
+
+        const savedToken = await loadSecret('grid-push');
+        let token = savedToken;
+        const shouldEnable = settings.gridAlarmEnabled && !settings.demo
+          && Boolean(settings.storeUrl && settings.readKey);
+        if (settings.gridAlarmEnabled && !settings.demo && (!settings.storeUrl || !settings.readKey)) {
+          setGridAlertError(
+            settings.storeUrl
+              ? 'Enter the data store read key to enable grid alerts.'
+              : 'Enter the data store address to enable grid alerts.',
+          );
+          return;
+        }
+        if (!shouldEnable && (!settings.gridAlarmEnabled || settings.demo)) {
+          setGridAlertError(null);
+        }
+        let permissionGranted = false;
+        if (shouldEnable) {
+          let permission = await Notifications.getPermissionsAsync();
+          if (requestPermission && permission.status !== 'granted') {
+            permission = await Notifications.requestPermissionsAsync();
+          }
+          permissionGranted = permission.status === 'granted';
+          if (permissionGranted) {
+            const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+            if (!projectId) throw new Error('Expo project ID is missing; grid alerts cannot be registered.');
+            token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+            await saveSecret('grid-push', token);
+          } else {
+            setGridAlertError('Allow Carpe Diem notifications in device Settings to receive grid alerts.');
+          }
+        }
+
+        if (cancelled || !token || !settings.storeUrl || !settings.readKey) return;
+        await syncGridAlertSubscription(
+          settings,
+          token,
+          shouldEnable && permissionGranted,
+          Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        );
+        if (!cancelled && (!shouldEnable || permissionGranted)) setGridAlertError(null);
+      } catch (e) {
+        if (!cancelled) {
+          const message = e instanceof Error ? e.message : String(e);
+          setGridAlertError(message);
+          console.warn('Unable to sync grid alert settings:', e);
+        }
+      }
+    };
+
+    void syncGridAlerts(true);
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncGridAlerts(false);
+    });
+    return () => {
+      cancelled = true;
+      appState.remove();
+    };
+  }, [
+    loaded,
+    settings.demo,
+    settings.storeUrl,
+    settings.readKey,
+    settings.gridAlarmEnabled,
+    settings.gridAlarmStart,
+    settings.gridAlarmEnd,
+  ]);
+
+  useEffect(() => {
     if (Platform.OS !== 'ios' || !loaded) return;
     try {
       updateApplicationContext(buildWatchPayload({
@@ -157,8 +263,11 @@ export function CarpeProvider({ children }: { children: React.ReactNode }) {
   }, [data, status, lastUpdated, loaded]);
 
   const value = useMemo(
-    () => ({ data, vessels, system, status, lastUpdated, error, ready: loaded, settings, saveSettings }),
-    [data, vessels, system, status, lastUpdated, error, loaded, settings, saveSettings],
+    () => ({
+      data, vessels, system, status, lastUpdated, error, gridAlertError,
+      ready: loaded, settings, saveSettings,
+    }),
+    [data, vessels, system, status, lastUpdated, error, gridAlertError, loaded, settings, saveSettings],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

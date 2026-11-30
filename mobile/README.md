@@ -112,6 +112,22 @@ and push the changes, create and push the matching `v1.4.0` git tag, then run
 the iOS EAS build and submit that new build in App Store Connect. The already
 submitted 1.3.0 build does not include the watch app.
 
+## Grid loss and restoration alerts
+
+The app's Settings sheet has a grid alarm switch and a 24-hour start/end window
+(default 09:00-22:00, in the phone's local time). The store tracks transitions
+from the boat's `Active input source` and sends Expo Push alerts even if the app
+is closed. Events outside the window are held and sent as one summary when the
+window opens. The iPhone's notification is shown on the paired Apple Watch when
+Apple's notification settings route it there; enable Carpe Diem alerts in the
+Watch app's Notifications settings. iOS may deliver to the iPhone instead while
+it is unlocked/active.
+
+Push delivery requires the updated store on the Synology and an APNs key
+configured in EAS (`eas credentials -p ios`). If Expo Push Security is enabled,
+set `EXPO_ACCESS_TOKEN` in the store's `.env`. The app requests notification
+permission when grid alerts are enabled and the store is configured.
+
 ## Version
 
 The app's version is the Pi app's version: the git tag (`v1.2.0` -> `1.2.0`, the
