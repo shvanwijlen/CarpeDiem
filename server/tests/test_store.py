@@ -13,6 +13,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from carpediem_store.app import create_app, run_cleanup
 from carpediem_store.config import ConfigError, StoreConfig
+from carpediem_store.grid_alerts import in_alarm_window
 from carpediem_store.storage import SqliteStorage, create_storage
 
 READ = {"X-API-Key": "read-key"}
@@ -57,13 +58,23 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             create_storage(make_cfg(storage_backend="mongo"))
 
+    def test_grid_alert_interval_must_be_positive(self):
+        with self.assertRaises(ConfigError):
+            StoreConfig(read_api_key="r", write_api_key="w", grid_alert_check_interval_seconds=0).validate()
+
 
 class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.clock = FakeClock()
         self.storage = SqliteStorage(":memory:")
         self.cfg = make_cfg()
-        self.client = TestClient(TestServer(create_app(self.cfg, self.storage, self.clock)))
+        self.pushes = []
+
+        async def send_push(token, notification):
+            self.pushes.append((token, notification))
+            return True
+
+        self.client = TestClient(TestServer(create_app(self.cfg, self.storage, self.clock, send_push)))
         await self.client.start_server()
 
     async def asyncTearDown(self):
@@ -96,6 +107,83 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.put("/v1/state", json={"data": {}}, headers=READ)).status, 401)  # read key can't write
         self.assertEqual((await self.client.put("/v1/state", json={"data": {}})).status, 401)
         self.assertEqual((await self.client.get("/v1/state", headers=READ)).status, 200)
+
+    async def test_grid_subscription_uses_read_key_and_validates_settings(self):
+        settings = {
+            "token": "ExponentPushToken[test-device]",
+            "enabled": True,
+            "start_minute": 540,
+            "end_minute": 1320,
+            "timezone": "Europe/Amsterdam",
+        }
+        self.assertEqual(
+            (await self.client.put("/v1/grid-alert/subscription", json=settings, headers=WRITE)).status, 401,
+        )
+        self.assertEqual(
+            (await self.client.put("/v1/grid-alert/subscription", json=settings, headers=READ)).status, 200,
+        )
+        for invalid in (
+            {**settings, "token": "not-a-token"},
+            {**settings, "start_minute": 1440},
+            {**settings, "end_minute": 540},
+            {**settings, "timezone": "No/Such_Zone"},
+        ):
+            self.assertEqual(
+                (await self.client.put("/v1/grid-alert/subscription", json=invalid, headers=READ)).status, 400,
+            )
+
+    async def test_grid_loss_and_restore_send_alerts_only_for_transitions(self):
+        subscription = {
+            "token": "ExponentPushToken[test-device]",
+            "enabled": True,
+            "start_minute": 0,
+            "end_minute": 1439,
+            "timezone": "UTC",
+        }
+        await self.client.put("/v1/grid-alert/subscription", json=subscription, headers=READ)
+        await self.push({"Active input source": 1})
+        await self.push({"Active input source": 2})
+        await self.push({"Active input source": 3})  # remains off-grid, not a second loss
+        await self.push({"Active input source": 1})
+        self.assertEqual([item[1]["title"] for item in self.pushes], ["Grid lost", "Grid restored"])
+
+    async def test_unknown_initial_source_does_not_create_transition(self):
+        subscription = {
+            "token": "ExponentPushToken[test-device]",
+            "enabled": True,
+            "start_minute": 0,
+            "end_minute": 1439,
+            "timezone": "UTC",
+        }
+        await self.client.put("/v1/grid-alert/subscription", json=subscription, headers=READ)
+        await self.push({"Active input source": 0})
+        await self.push({"Active input source": 1})
+        self.assertEqual(self.pushes, [])
+
+    async def test_after_hours_events_are_summarized_at_next_window(self):
+        subscription = {
+            "token": "ExponentPushToken[test-device]",
+            "enabled": True,
+            "start_minute": 540,
+            "end_minute": 1320,
+            "timezone": "UTC",
+        }
+        await self.client.put("/v1/grid-alert/subscription", json=subscription, headers=READ)
+        await self.push({"Active input source": 1})
+        await self.push({"Active input source": 2})
+        await self.push({"Active input source": 1})
+        self.assertEqual(self.pushes, [])
+
+        day_start = int(self.clock.now // DAY) * DAY
+        self.clock.now = day_start + 9 * 3600
+        await self.client.put("/v1/grid-alert/subscription", json=subscription, headers=READ)
+        self.assertEqual(len(self.pushes), 1)
+        notification = self.pushes[0][1]
+        self.assertEqual(notification["title"], "Grid status update")
+        self.assertIn("Grid lost", notification["body"])
+        self.assertIn("Grid restored", notification["body"])
+        self.assertIn("Held until your alarm window", notification["body"])
+        self.assertEqual(len(notification["data"]["events"]), 2)
 
     async def test_empty_store(self):
         body = await (await self.client.get("/v1/state", headers=READ)).json()
@@ -226,6 +314,20 @@ class CleanupTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await storage.history_count(), 1)
             finally:
                 await client.close()
+
+
+class GridWindowTests(unittest.TestCase):
+    def test_window_boundaries_and_overnight_window(self):
+        from datetime import datetime, timezone
+
+        def epoch(hour, minute):
+            return datetime(2025, 1, 1, hour, minute, tzinfo=timezone.utc).timestamp()
+
+        self.assertTrue(in_alarm_window(epoch(9, 0), "UTC", 540, 1320))
+        self.assertFalse(in_alarm_window(epoch(22, 0), "UTC", 540, 1320))
+        self.assertTrue(in_alarm_window(epoch(23, 0), "UTC", 1320, 540))
+        self.assertTrue(in_alarm_window(epoch(8, 59), "UTC", 1320, 540))
+        self.assertFalse(in_alarm_window(epoch(9, 0), "UTC", 1320, 540))
 
 
 if __name__ == "__main__":
