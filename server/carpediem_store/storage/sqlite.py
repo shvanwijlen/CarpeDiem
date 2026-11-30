@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Optional, TypeVar
 
-from .base import Storage, StoredSnapshot, StoredState
+from .base import GridEvent, GridSubscription, Storage, StoredSnapshot, StoredState
 
 T = TypeVar("T")
 
@@ -33,6 +33,23 @@ CREATE TABLE IF NOT EXISTS snapshot (
     name        TEXT PRIMARY KEY,
     received_at REAL NOT NULL,
     jpeg        BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS grid_status (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    on_grid     INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS grid_event (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    occurred_at REAL NOT NULL,
+    transition  TEXT NOT NULL CHECK (transition IN ('lost', 'restored'))
+);
+CREATE TABLE IF NOT EXISTS grid_subscription (
+    token          TEXT PRIMARY KEY,
+    enabled        INTEGER NOT NULL,
+    start_minute   INTEGER NOT NULL,
+    end_minute     INTEGER NOT NULL,
+    timezone       TEXT NOT NULL,
+    last_event_id  INTEGER NOT NULL
 );
 """
 
@@ -70,10 +87,14 @@ class SqliteStorage(Storage):
             await asyncio.to_thread(self._db.close)
             self._db = None
 
-    async def put_state(self, received_at: float, payload: dict[str, Any], keep_history: bool) -> None:
+    async def put_state(
+        self, received_at: float, payload: dict[str, Any], keep_history: bool,
+        grid_status: Optional[bool] = None,
+    ) -> Optional[GridEvent]:
         body = json.dumps(payload, separators=(",", ":"))
 
-        def _put(db: sqlite3.Connection) -> None:
+        def _put(db: sqlite3.Connection) -> Optional[GridEvent]:
+            event: Optional[GridEvent] = None
             db.execute("BEGIN")
             db.execute(
                 "INSERT INTO state (id, received_at, payload) VALUES (1, ?, ?) "
@@ -81,8 +102,23 @@ class SqliteStorage(Storage):
                 (received_at, body))
             if keep_history:
                 db.execute("INSERT INTO history (received_at, payload) VALUES (?, ?)", (received_at, body))
+            if grid_status is not None:
+                row = db.execute("SELECT on_grid FROM grid_status WHERE id = 1").fetchone()
+                if row is not None and bool(row[0]) != grid_status:
+                    transition = "lost" if grid_status is False else "restored"
+                    cursor = db.execute(
+                        "INSERT INTO grid_event (occurred_at, transition) VALUES (?, ?)",
+                        (received_at, transition),
+                    )
+                    event = GridEvent(cursor.lastrowid, received_at, transition)
+                db.execute(
+                    "INSERT INTO grid_status (id, on_grid) VALUES (1, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET on_grid = excluded.on_grid",
+                    (int(grid_status),),
+                )
             db.execute("COMMIT")
-        await self._run(_put)
+            return event
+        return await self._run(_put)
 
     async def get_state(self) -> Optional[StoredState]:
         row = await self._run(lambda db: db.execute("SELECT received_at, payload FROM state WHERE id = 1").fetchone())
@@ -115,3 +151,52 @@ class SqliteStorage(Storage):
 
     async def history_count(self) -> int:
         return (await self._run(lambda db: db.execute("SELECT COUNT(*) FROM history").fetchone()))[0]
+
+    async def upsert_grid_subscription(
+        self, token: str, enabled: bool, start_minute: int, end_minute: int,
+        timezone: str,
+    ) -> None:
+        def _upsert(db: sqlite3.Connection) -> None:
+            db.execute("BEGIN")
+            latest = db.execute("SELECT COALESCE(MAX(id), 0) FROM grid_event").fetchone()[0]
+            row = db.execute(
+                "SELECT enabled, last_event_id FROM grid_subscription WHERE token = ?", (token,)
+            ).fetchone()
+            cursor = latest if row is None or not enabled else row[1]
+            db.execute(
+                "INSERT INTO grid_subscription "
+                "(token, enabled, start_minute, end_minute, timezone, last_event_id) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(token) DO UPDATE SET enabled = excluded.enabled, "
+                "start_minute = excluded.start_minute, end_minute = excluded.end_minute, "
+                "timezone = excluded.timezone, last_event_id = excluded.last_event_id",
+                (token, int(enabled), start_minute, end_minute, timezone, cursor),
+            )
+            db.execute("COMMIT")
+        await self._run(_upsert)
+
+    async def grid_subscriptions(self) -> list[GridSubscription]:
+        rows = await self._run(lambda db: db.execute(
+            "SELECT token, enabled, start_minute, end_minute, timezone, last_event_id "
+            "FROM grid_subscription WHERE enabled = 1"
+        ).fetchall())
+        return [GridSubscription(r[0], bool(r[1]), r[2], r[3], r[4], r[5]) for r in rows]
+
+    async def grid_events_after(self, token: str) -> list[GridEvent]:
+        rows = await self._run(lambda db: db.execute(
+            "SELECT event.id, event.occurred_at, event.transition "
+            "FROM grid_event AS event "
+            "JOIN grid_subscription AS subscription ON subscription.token = ? "
+            "WHERE event.id > subscription.last_event_id ORDER BY event.id",
+            (token,),
+        ).fetchall())
+        return [GridEvent(r[0], r[1], r[2]) for r in rows]
+
+    async def advance_grid_subscription(self, token: str, event_id: int) -> None:
+        await self._run(lambda db: db.execute(
+            "UPDATE grid_subscription SET last_event_id = MAX(last_event_id, ?) WHERE token = ?",
+            (event_id, token),
+        ))
+
+    async def delete_grid_subscription(self, token: str) -> None:
+        await self._run(lambda db: db.execute("DELETE FROM grid_subscription WHERE token = ?", (token,)))

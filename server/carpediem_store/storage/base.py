@@ -29,6 +29,23 @@ class StoredSnapshot:
     jpeg: bytes
 
 
+@dataclass(frozen=True)
+class GridEvent:
+    id: int
+    occurred_at: float
+    transition: str
+
+
+@dataclass(frozen=True)
+class GridSubscription:
+    token: str
+    enabled: bool
+    start_minute: int
+    end_minute: int
+    timezone: str
+    last_event_id: int
+
+
 class Storage(ABC):
     @abstractmethod
     async def open(self) -> None:
@@ -38,8 +55,11 @@ class Storage(ABC):
     async def close(self) -> None: ...
 
     @abstractmethod
-    async def put_state(self, received_at: float, payload: dict[str, Any], keep_history: bool) -> None:
-        """Replace the latest state; also append it to history if keep_history."""
+    async def put_state(
+        self, received_at: float, payload: dict[str, Any], keep_history: bool,
+        grid_status: Optional[bool] = None,
+    ) -> Optional[GridEvent]:
+        """Replace latest state and persist any known grid-status transition."""
 
     @abstractmethod
     async def get_state(self) -> Optional[StoredState]:
@@ -63,3 +83,21 @@ class Storage(ABC):
 
     @abstractmethod
     async def history_count(self) -> int: ...
+
+    @abstractmethod
+    async def upsert_grid_subscription(
+        self, token: str, enabled: bool, start_minute: int, end_minute: int,
+        timezone: str,
+    ) -> None: ...
+
+    @abstractmethod
+    async def grid_subscriptions(self) -> list[GridSubscription]: ...
+
+    @abstractmethod
+    async def grid_events_after(self, token: str) -> list[GridEvent]: ...
+
+    @abstractmethod
+    async def advance_grid_subscription(self, token: str, event_id: int) -> None: ...
+
+    @abstractmethod
+    async def delete_grid_subscription(self, token: str) -> None: ...

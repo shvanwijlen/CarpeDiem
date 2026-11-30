@@ -26,11 +26,13 @@ import logging
 import re
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiohttp import web
 
 from .config import StoreConfig
+from .grid_alerts import build_grid_notification, grid_status, in_alarm_window, send_expo_push, valid_expo_token
 from .storage import Storage
 
 log = logging.getLogger("carpediem_store")
@@ -39,14 +41,19 @@ MAX_STATE_BYTES = 1024 * 1024
 MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
 MAX_HISTORY_LIMIT = 1000
 _CAM_NAME = re.compile(r"^[a-z0-9_-]{1,32}$")
+_GRID_SUBSCRIPTION_PATH = "/v1/grid-alert/subscription"
+_MAX_SUBSCRIPTION_BYTES = 2048
 PRIVACY_PAGE = Path(__file__).parent / "static" / "privacy.html"
 QUERY_PAGE = Path(__file__).parent / "static" / "query.html"
 
 Clock = Callable[[], float]
+PushSender = Callable[[str, dict[str, object]], Awaitable[bool]]
 
 
 def _authorized(request: web.Request, cfg: StoreConfig) -> bool:
-    expected = cfg.read_api_key if request.method in ("GET", "HEAD") else cfg.write_api_key
+    is_read = request.method in ("GET", "HEAD") or (
+        request.method == "PUT" and request.path == _GRID_SUBSCRIPTION_PATH)
+    expected = cfg.read_api_key if is_read else cfg.write_api_key
     supplied = request.headers.get("X-API-Key", "")
     # Constant-time, so response timing can't be used to guess a key.
     return hmac.compare_digest(supplied.encode(), expected.encode())
@@ -56,16 +63,51 @@ def _error(message: str, status: int) -> web.Response:
     return web.json_response({"error": message}, status=status)
 
 
-def create_app(cfg: StoreConfig, storage: Storage, clock: Clock = time.time) -> web.Application:
+def create_app(
+    cfg: StoreConfig, storage: Storage, clock: Clock = time.time,
+    push_sender: PushSender | None = None,
+) -> web.Application:
     @web.middleware
     async def auth(request: web.Request, handler):
         if request.path.startswith("/v1/") and not _authorized(request, cfg):
-            which = "read" if request.method in ("GET", "HEAD") else "write"
+            is_read = request.method in ("GET", "HEAD") or (
+                request.method == "PUT" and request.path == _GRID_SUBSCRIPTION_PATH)
+            which = "read" if is_read else "write"
             return _error(f"missing or wrong {which} API key", 401)
         return await handler(request)
 
     app = web.Application(middlewares=[auth], client_max_size=MAX_SNAPSHOT_BYTES)
     last_history_at = 0.0  # in-memory only: after a restart the first push is simply kept
+    dispatch_lock = asyncio.Lock()
+
+    async def dispatch_grid_alerts() -> None:
+        async with dispatch_lock:
+            for subscription in await storage.grid_subscriptions():
+                events = await storage.grid_events_after(subscription.token)
+                if not events:
+                    continue
+                now = clock()
+                if not in_alarm_window(
+                    now, subscription.timezone, subscription.start_minute, subscription.end_minute,
+                ):
+                    continue
+                notification = build_grid_notification(
+                    events, subscription.timezone, subscription.start_minute, subscription.end_minute,
+                )
+                try:
+                    accepted = (
+                        await push_sender(subscription.token, notification)
+                        if push_sender is not None
+                        else await send_expo_push(subscription.token, notification, cfg.expo_access_token)
+                    )
+                except Exception:
+                    log.exception("grid alert push failed; will retry for subscription")
+                    continue
+                if not accepted:
+                    log.info("removing unregistered Expo Push token")
+                    await storage.delete_grid_subscription(subscription.token)
+                    continue
+                await storage.advance_grid_subscription(subscription.token, events[-1].id)
 
     async def health(_: web.Request) -> web.Response:
         return web.json_response({"ok": True})
@@ -103,10 +145,45 @@ def create_app(cfg: StoreConfig, storage: Storage, clock: Clock = time.time) -> 
             "system": incoming.get("system"),
         }
         keep_history = cfg.history_interval_seconds > 0 and now - last_history_at >= cfg.history_interval_seconds
-        await storage.put_state(now, payload, keep_history)
+        transition = await storage.put_state(now, payload, keep_history, grid_status(payload["data"]))
         if keep_history:
             last_history_at = now
+        if transition is not None:
+            await dispatch_grid_alerts()
         return web.json_response({"ok": True, "server_time": now})
+
+    async def put_grid_subscription(request: web.Request) -> web.Response:
+        body = await request.read()
+        if len(body) > _MAX_SUBSCRIPTION_BYTES:
+            return _error("subscription request too large", 413)
+        try:
+            incoming = await request.json()
+        except ValueError:
+            return _error("body must be JSON", 400)
+        if not isinstance(incoming, dict):
+            return _error("expected a subscription object", 400)
+        token = incoming.get("token")
+        enabled = incoming.get("enabled")
+        start = incoming.get("start_minute")
+        end = incoming.get("end_minute")
+        timezone = incoming.get("timezone")
+        if not valid_expo_token(token):
+            return _error("token must be a valid Expo Push token", 400)
+        if not isinstance(enabled, bool):
+            return _error("'enabled' must be a boolean", 400)
+        if type(start) is not int or type(end) is not int or not (0 <= start < 1440 and 0 <= end < 1440):
+            return _error("'start_minute' and 'end_minute' must be minutes from 0 to 1439", 400)
+        if start == end:
+            return _error("alarm window start and end must differ", 400)
+        if not isinstance(timezone, str) or len(timezone) > 128:
+            return _error("'timezone' must be a valid IANA timezone", 400)
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            return _error("'timezone' must be a valid IANA timezone", 400)
+        await storage.upsert_grid_subscription(token, enabled, start, end, timezone)
+        await dispatch_grid_alerts()
+        return web.json_response({"ok": True})
 
     async def get_state(_: web.Request) -> web.Response:
         now = clock()
@@ -165,12 +242,22 @@ def create_app(cfg: StoreConfig, storage: Storage, clock: Clock = time.time) -> 
     app.router.add_put("/v1/state", put_state)
     app.router.add_get("/v1/state", get_state)
     app.router.add_get("/v1/history", get_history)
+    app.router.add_put(_GRID_SUBSCRIPTION_PATH, put_grid_subscription)
     app.router.add_put("/v1/cam/{name}/snapshot", put_snapshot)
     app.router.add_get("/v1/cam/{name}/snapshot.jpg", get_snapshot)
 
     async def lifecycle(app: web.Application):
         await storage.open()
         cleanup_task = asyncio.create_task(_cleanup_loop(cfg, storage, clock)) if cfg.cleanup_enabled else None
+        async def grid_alert_loop() -> None:
+            while True:
+                try:
+                    await dispatch_grid_alerts()
+                except Exception:
+                    log.exception("grid alert schedule check failed; will retry")
+                await asyncio.sleep(cfg.grid_alert_check_interval_seconds)
+
+        grid_alert_task = asyncio.create_task(grid_alert_loop())
         if cfg.cleanup_enabled:
             log.info("cleanup: deleting history older than %d days, checked every %d min",
                      cfg.retention_days, cfg.cleanup_interval_minutes)
@@ -181,6 +268,9 @@ def create_app(cfg: StoreConfig, storage: Storage, clock: Clock = time.time) -> 
             cleanup_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await cleanup_task
+        grid_alert_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await grid_alert_task
         await storage.close()
 
     app.cleanup_ctx.append(lifecycle)

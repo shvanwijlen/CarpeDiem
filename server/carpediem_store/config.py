@@ -50,6 +50,8 @@ class StoreConfig:
     # every few seconds; keeping every push would grow the database by
     # hundreds of MB per day. 0 = keep no history at all.
     history_interval_seconds: int = 60
+    expo_access_token: str = ""
+    grid_alert_check_interval_seconds: int = 30
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "StoreConfig":
@@ -64,6 +66,9 @@ class StoreConfig:
             retention_days=_int(env, "RETENTION_DAYS", cls.retention_days),
             cleanup_interval_minutes=_int(env, "CLEANUP_INTERVAL_MINUTES", cls.cleanup_interval_minutes),
             history_interval_seconds=_int(env, "HISTORY_INTERVAL_SECONDS", cls.history_interval_seconds),
+            expo_access_token=env.get("EXPO_ACCESS_TOKEN", "").strip(),
+            grid_alert_check_interval_seconds=_int(
+                env, "GRID_ALERT_CHECK_INTERVAL_SECONDS", cls.grid_alert_check_interval_seconds),
         )
         cfg.validate()
         return cfg
@@ -82,6 +87,8 @@ class StoreConfig:
             raise ConfigError("CLEANUP_INTERVAL_MINUTES must be >= 1")
         if self.history_interval_seconds < 0:
             raise ConfigError("HISTORY_INTERVAL_SECONDS must be >= 0 (0 = keep no history)")
+        if self.grid_alert_check_interval_seconds < 1:
+            raise ConfigError("GRID_ALERT_CHECK_INTERVAL_SECONDS must be >= 1")
         if not 1 <= self.port <= 65535:
             raise ConfigError("STORE_PORT must be 1-65535")
 

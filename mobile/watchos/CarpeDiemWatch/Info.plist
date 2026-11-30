@@ -6,6 +6,8 @@
 	<string>Carpe Diem</string>
 	<key>CFBundleName</key>
 	<string>CarpeDiemWatch</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.4.0</string>
 	<key>CFBundleVersion</key>

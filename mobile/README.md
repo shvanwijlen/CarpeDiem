@@ -89,8 +89,10 @@ API key; it relies on the iPhone for store access.
 
 The native watch source is in [`watchos/CarpeDiemWatch`](./watchos/CarpeDiemWatch).
 Expo generates the watch target and embeds it in the iOS app during EAS/macOS
-prebuild through `react-native-watch-connectivity-expo`. Native project
-generation and Apple Watch builds require macOS and Xcode:
+prebuild through `react-native-watch-connectivity-expo`. The watch icon uses
+the same 1024px artwork as `assets/icon.png`, in its own `Assets.xcassets`
+catalog. Native project generation and Apple Watch builds require macOS and
+Xcode:
 
 The watch target is also declared in `extra.eas.build.experimental.ios.appExtensions`
 so EAS provisions a separate App Store profile for its `.watchkitapp` bundle ID.

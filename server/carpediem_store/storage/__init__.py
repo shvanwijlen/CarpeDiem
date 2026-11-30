@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from ..config import ConfigError, StoreConfig
-from .base import Storage, StoredSnapshot, StoredState
+from .base import GridEvent, GridSubscription, Storage, StoredSnapshot, StoredState
 from .sqlite import SqliteStorage
 
-__all__ = ["Storage", "StoredSnapshot", "StoredState", "create_storage"]
+__all__ = ["GridEvent", "GridSubscription", "Storage", "StoredSnapshot", "StoredState", "create_storage"]
 
 
 def create_storage(cfg: StoreConfig) -> Storage:
