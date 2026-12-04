@@ -101,6 +101,10 @@ class Bme280Monitor:
 
         display_data.update("sparkfun_elec_bay_temperature", temperature, source="I")
         display_data.update("sparkfun_elec_bay_humidity", humidity, source="I")
+        # The weather page's humidity tile always comes from this local
+        # sensor, whichever source (Wunderground / RTL-SDR) supplies the rest
+        # of the Bresser* fields - those clients deliberately skip humidity.
+        display_data.update("BresserHumidity", humidity, source="I")
         display_data.update("BME280-Barometer", pressure, source="I")
         display_data.update("Weather280", 1, source="S")
 

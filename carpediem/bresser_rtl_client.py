@@ -126,7 +126,8 @@ class BresserRtlClient:
         wind_avg_ms = msg.get("wind_avg_m_s")
 
         self._update("BresserTemperature", msg.get("temperature_C"))
-        self._update("BresserHumidity", msg.get("humidity"))
+        # BresserHumidity is deliberately not set here: it comes from the
+        # local BME280 (sensors/bme280_sensor.py) regardless of weather source.
         self._update("BresserWindDirection", msg.get("wind_dir_deg"))
         self._update("BresserWindGustSpeed", wind_gust_ms * _MS_TO_KMH if wind_gust_ms is not None else None)
         self._update("BresserWindAverageSpeed", wind_avg_ms * _MS_TO_KMH if wind_avg_ms is not None else None)

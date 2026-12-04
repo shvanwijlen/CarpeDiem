@@ -68,7 +68,10 @@ class FeatureFlags:
     check_wifi: bool = field(default_factory=lambda: _bool("CARPEDIEM_CHECK_WIFI", True))
     check_sysmetrics: bool = field(default_factory=lambda: _bool("CARPEDIEM_CHECK_SYSMETRICS", True))
     use_ups_monitor: bool = field(default_factory=lambda: _bool("CARPEDIEM_USE_UPS_MONITOR", False))
-    use_bme280: bool = field(default_factory=lambda: _bool("CARPEDIEM_USE_BME280", False))
+    # Always True: the BME280 is always read (it supplies the weather page's
+    # humidity), regardless of CARPEDIEM_USE_BME280 or CARPEDIEM_DO_FAKE. With
+    # no sensor wired up the monitor just logs and keeps retrying.
+    use_bme280: bool = True
     # Adafruit BNO055 orientation sensor (boat roll/pitch) over I2C - see
     # sensors/bno055_sensor.py. Forced off under CARPEDIEM_DO_FAKE like
     # use_bme280; the monitor then runs a simulated swell instead so the
@@ -110,12 +113,7 @@ class FeatureFlags:
             # bench" hardware flags below.
             self.do_wunderground = True
             self.use_bresser_rtl = False
-            # BME280: real hardware reads only make sense with the sensor
-            # actually wired up on the boat/bench in front of you - forced
-            # off in fake mode so fake_data.py's illustrative
-            # sparkfun_elec_bay_temperature/humidity values show instead of
-            # a real (or, with nothing wired up, silently-failing) reading.
-            self.use_bme280 = False
+            # BME280 is deliberately NOT forced off here - always read.
             self.use_bno055 = False
             # self.do_show = True # always use .env variable ss I may or may not want to see the display on a dev machine with no boat network at all and log the data elements to the console instead
             self.use_rtc = False

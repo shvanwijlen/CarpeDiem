@@ -89,7 +89,8 @@ class WundergroundClient:
         uv_index = obs.get("uv")
 
         self._update("BresserTemperature", temperature)
-        self._update("BresserHumidity", humidity)
+        # BresserHumidity is deliberately not set here: it comes from the
+        # local BME280 (sensors/bme280_sensor.py) regardless of weather source.
         self._update("BresserWindDirection", wind_direction)
         self._update("BresserWindAverageSpeed", wind_speed)
         self._update("BresserWindGustSpeed", wind_gust)
