@@ -6,6 +6,7 @@ struct WatchTemperature: Identifiable {
     let name: String
     let temperature: Double?
     let humidity: Double?
+    let inAverage: Bool
 }
 
 final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
@@ -64,7 +65,8 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
                     id: name,
                     name: name,
                     temperature: item["temperature"] as? Double,
-                    humidity: item["humidity"] as? Double
+                    humidity: item["humidity"] as? Double,
+                    inAverage: item["inAverage"] as? Bool ?? true
                 )
             }
         }

@@ -124,43 +124,31 @@ private struct StabilityRow: View {
 private struct TemperaturesView: View {
     @EnvironmentObject var model: WatchModel
 
-    /// Mean of every sensor that currently has a reading (the console
-    /// sensor is not part of the watch payload).
+    /// Mean of the sensors that currently have a reading, leaving out the
+    /// ones flagged inAverage == false (the console sensor).
     private var average: Double? {
-        let values = model.temperatures.compactMap { $0.temperature }
+        let values = model.temperatures.filter { $0.inAverage }.compactMap { $0.temperature }
         return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
-    }
-
-    /// Sensors grouped two per screen so the fonts can stay large.
-    private var pairs: [[WatchTemperature]] {
-        stride(from: 0, to: model.temperatures.count, by: 2).map {
-            Array(model.temperatures[$0..<min($0 + 2, model.temperatures.count)])
-        }
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                VStack(spacing: 2) {
+                VStack(spacing: 0) {
                     Text("AVERAGE")
-                        .font(.caption2.bold())
+                        .font(.headline)
                         .foregroundStyle(.secondary)
                     Text(average.map { String(format: "%.1f°", $0) } ?? "--")
-                        .font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
-                        .minimumScaleFactor(0.4)
+                        .font(.system(size: 100, weight: .bold, design: .rounded).monospacedDigit())
+                        .minimumScaleFactor(0.3)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity)
                 .containerRelativeFrame(.vertical)
 
-                ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
-                    VStack(spacing: 8) {
-                        ForEach(pair) { item in
-                            TempBlock(item: item)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .containerRelativeFrame(.vertical)
+                ForEach(model.temperatures) { item in
+                    TempBlock(item: item)
+                        .containerRelativeFrame(.vertical)
                 }
             }
             .scrollTargetLayout()
@@ -170,22 +158,25 @@ private struct TemperaturesView: View {
     }
 }
 
+/// One sensor per screen.
 private struct TempBlock: View {
     let item: WatchTemperature
 
     var body: some View {
         VStack(spacing: 0) {
             Text(item.name.uppercased())
-                .font(.caption2.bold())
+                .font(.headline)
                 .foregroundStyle(.secondary)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
             Text(item.temperature.map { String(format: "%.1f°", $0) } ?? "--")
-                .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
-                .minimumScaleFactor(0.5)
+                .font(.system(size: 84, weight: .bold, design: .rounded).monospacedDigit())
+                .minimumScaleFactor(0.3)
                 .lineLimit(1)
             if let humidity = item.humidity {
                 Text(String(format: "%.0f%% RH", humidity))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.cyan)
             }
         }
         .frame(maxWidth: .infinity)
