@@ -143,6 +143,7 @@ private struct TemperaturesView: View {
                         .minimumScaleFactor(0.3)
                         .lineLimit(1)
                 }
+                .padding(.top, 44)
                 .frame(maxWidth: .infinity)
                 .containerRelativeFrame(.vertical)
 
@@ -179,6 +180,7 @@ private struct TempBlock: View {
                     .foregroundStyle(.cyan)
             }
         }
+        .padding(.top, 44)
         .frame(maxWidth: .infinity)
     }
 }
