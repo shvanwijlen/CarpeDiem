@@ -22,7 +22,7 @@ adafruit-circuitpython-ds3231>=2.4.10
 adafruit-blinka>=8.0.0
 
 # Optional: SparkFun SEN-15440 BME280 temperature/humidity/pressure sensor
-# over I2C (only needed if CARPEDIEM_USE_BME280=true) - see
+# over I2C (always read) - see
 # sensors/bme280_sensor.py, which uses SparkFun's own qwiic_bme280 library
 # (pulls in qwiic_i2c and smbus2 transitively). Not Adafruit's
 # CircuitPython/Blinka stack (its I2C backend raised [Errno 5]

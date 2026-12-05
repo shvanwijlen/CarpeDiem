@@ -404,13 +404,13 @@ The Weather dot covers two separate peripherals in one matrix slot: the
 BME280 and the RTL-SDR/rtl_433 receiver. They still report through their
 own separate display fields (`Weather280`/`Weather433`) - only the matrix
 representation is merged, and only whichever of the two is actually
-enabled (`CARPEDIEM_USE_BME280`/`CARPEDIEM_USE_BRESSER_RTL`) counts towards
+enabled (the BME280 is always on; `CARPEDIEM_USE_BRESSER_RTL`) counts towards
 it (see `status_monitor.py`'s `_weather_ok()`).
 
 In fake mode, only WiFi gets a real check - all the boat-dependent
 subsystems are simulated, so a heart just means "WiFi is up". Outside fake
 mode, a subsystem you've deliberately turned off (e.g.
-`CARPEDIEM_DO_RING=false`, `CARPEDIEM_USE_BME280=false`,
+`CARPEDIEM_DO_RING=false`,
 `CARPEDIEM_USE_BRESSER_RTL=false`, or `CARPEDIEM_USE_WEBSERVER=false`)
 never blocks the heart or lights its dot - see `status_monitor.py` for the
 exact rules.
@@ -516,11 +516,10 @@ sudo apt install -y i2c-tools
 i2cdetect -y 1       # should show the sensor at 77 (or 76 if SDO is grounded)
 ```
 
-Enable it with `CARPEDIEM_USE_BME280=true` (off by default, and *forced*
-off under `CARPEDIEM_DO_FAKE` - unlike the UPS monitor/matrix, a real
-reading only makes sense with the sensor actually wired up in front of
-you; fake_data.py's illustrative `sparkfun_elec_bay_temperature`/`humidity`
-values show instead). `BME280_I2C_ADDRESS`
+It is always read (no enable flag, also in fake mode); with no sensor wired
+up it logs and keeps retrying. Its humidity also feeds the weather page's
+humidity tile (`BresserHumidity`) whichever weather source is used.
+`BME280_I2C_ADDRESS`
 (default `119` / `0x77`), `BME280_I2C_BUS` (default `1`, which /dev/i2c-N
 to open) and `BME280_POLL_INTERVAL_SECONDS` (default `30`) are configurable
 in `.env`. Readings land in the `sparkfun_elec_bay_temperature` (°C),

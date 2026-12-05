@@ -6,13 +6,16 @@ struct ContentView: View {
     var body: some View {
         TabView {
             NavigationStack {
+                PowerView()
+            }
+            NavigationStack {
+                TemperaturesView()
+            }
+            NavigationStack {
                 DashboardView()
             }
             NavigationStack {
                 AttitudeView()
-            }
-            NavigationStack {
-                TemperaturesView()
             }
         }
         .tabViewStyle(.page)
@@ -55,14 +58,26 @@ private struct DashboardView: View {
                     Metric(title: "TRUE WIND", value: model.trueWind.map { String(format: "%.0f°", $0) } ?? "--")
                     Metric(title: "REL WIND", value: model.relativeWind.map { String(format: "%.0f°", $0) } ?? "--")
                 }
-                HStack(alignment: .top) {
-                    Metric(title: "BATTERY", value: model.soc.map { String(format: "%.0f%%", $0) } ?? "--")
-                    Metric(title: "HOUSE", value: model.houseVoltage.map { String(format: "%.1fV", $0) } ?? "--")
-                }
             }
             .padding(.vertical, 4)
         }
-        .navigationTitle("NAV")
+        .navigationTitle("COURSE")
+    }
+}
+
+private struct PowerView: View {
+    @EnvironmentObject var model: WatchModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                Metric(title: "BATTERY", value: model.soc.map { String(format: "%.0f%%", $0) } ?? "--")
+                Metric(title: "HOUSE", value: model.houseVoltage.map { String(format: "%.1fV", $0) } ?? "--")
+                Metric(title: "STARTER", value: model.starterVoltage.map { String(format: "%.1fV", $0) } ?? "--")
+            }
+            .padding(.vertical, 4)
+        }
+        .navigationTitle("POWER")
     }
 }
 
@@ -109,24 +124,71 @@ private struct StabilityRow: View {
 private struct TemperaturesView: View {
     @EnvironmentObject var model: WatchModel
 
+    /// Mean of every sensor that currently has a reading (the console
+    /// sensor is not part of the watch payload).
+    private var average: Double? {
+        let values = model.temperatures.compactMap { $0.temperature }
+        return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+    }
+
+    /// Sensors grouped two per screen so the fonts can stay large.
+    private var pairs: [[WatchTemperature]] {
+        stride(from: 0, to: model.temperatures.count, by: 2).map {
+            Array(model.temperatures[$0..<min($0 + 2, model.temperatures.count)])
+        }
+    }
+
     var body: some View {
-        List(model.temperatures) { item in
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name.uppercased())
-                    .font(.caption2.bold())
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline) {
-                    Text(item.temperature.map { String(format: "%.1f°", $0) } ?? "--")
-                        .font(.title3.monospacedDigit().bold())
-                    if let humidity = item.humidity {
-                        Text(String(format: "%.0f%%", humidity))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                VStack(spacing: 2) {
+                    Text("AVERAGE")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.secondary)
+                    Text(average.map { String(format: "%.1f°", $0) } ?? "--")
+                        .font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+                        .minimumScaleFactor(0.4)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .containerRelativeFrame(.vertical)
+
+                ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
+                    VStack(spacing: 8) {
+                        ForEach(pair) { item in
+                            TempBlock(item: item)
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    .containerRelativeFrame(.vertical)
                 }
             }
+            .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.paging)
         .navigationTitle("TEMPS")
+    }
+}
+
+private struct TempBlock: View {
+    let item: WatchTemperature
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(item.name.uppercased())
+                .font(.caption2.bold())
+                .foregroundStyle(.secondary)
+            Text(item.temperature.map { String(format: "%.1f°", $0) } ?? "--")
+                .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+            if let humidity = item.humidity {
+                Text(String(format: "%.0f%% RH", humidity))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
