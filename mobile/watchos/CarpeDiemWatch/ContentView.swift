@@ -132,29 +132,25 @@ private struct TemperaturesView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    Text("AVERAGE")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                    Text(average.map { String(format: "%.1f°", $0) } ?? "--")
-                        .font(.system(size: 100, weight: .bold, design: .rounded).monospacedDigit())
-                        .minimumScaleFactor(0.3)
-                        .lineLimit(1)
-                }
-                .padding(.top, 44)
-                .frame(maxWidth: .infinity)
-                .containerRelativeFrame(.vertical)
-
-                ForEach(model.temperatures) { item in
-                    TempBlock(item: item)
-                        .containerRelativeFrame(.vertical)
-                }
+        TabView {
+            VStack(spacing: 0) {
+                Text("AVERAGE")
+                    .font(.title3.bold())
+                    .foregroundStyle(.secondary)
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                Text(average.map { String(format: "%.1f°", $0) } ?? "--")
+                    .font(.system(size: 110, weight: .bold, design: .rounded).monospacedDigit())
+                    .minimumScaleFactor(0.3)
+                    .lineLimit(1)
             }
-            .scrollTargetLayout()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+            ForEach(model.temperatures) { item in
+                TempBlock(item: item)
+            }
         }
-        .scrollTargetBehavior(.paging)
+        .tabViewStyle(.verticalPage)
         .navigationTitle("TEMPS")
     }
 }
@@ -166,22 +162,21 @@ private struct TempBlock: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(item.name.uppercased())
-                .font(.headline)
+                .font(.title3.bold())
                 .foregroundStyle(.secondary)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.5)
                 .lineLimit(1)
             Text(item.temperature.map { String(format: "%.1f°", $0) } ?? "--")
-                .font(.system(size: 84, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: 100, weight: .bold, design: .rounded).monospacedDigit())
                 .minimumScaleFactor(0.3)
                 .lineLimit(1)
             if let humidity = item.humidity {
-                Text(String(format: "%.0f%% RH", humidity))
-                    .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                Text(String(format: "%.0f%%", humidity))
+                    .font(.system(size: 48, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(.cyan)
             }
         }
-        .padding(.top, 44)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
