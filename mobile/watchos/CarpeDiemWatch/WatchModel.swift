@@ -17,6 +17,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
     @Published var speed: Double?
     @Published var trueWind: Double?
     @Published var relativeWind: Double?
+    @Published var windSpeed: Double?
     @Published var soc: Double?
     @Published var houseVoltage: Double?
     @Published var starterVoltage: Double?
@@ -52,6 +53,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         speed = context["speed"] as? Double
         trueWind = context["trueWind"] as? Double
         relativeWind = context["relativeWind"] as? Double
+        windSpeed = context["windSpeed"] as? Double
         soc = context["soc"] as? Double
         houseVoltage = context["houseVoltage"] as? Double
         starterVoltage = context["starterVoltage"] as? Double
@@ -86,19 +88,24 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         let coldest = temperatures
             .filter { $0.inAverage && $0.temperature != nil }
             .min { $0.temperature! < $1.temperature! }
+        // Rounded to what the face shows, so sensor noise doesn't count as a change.
+        func tenths(_ v: Double?) -> Double? { v.map { ($0 * 10).rounded() / 10 } }
         let new = ComplicationData(
-            average: averageTemperature,
-            minimum: coldest?.temperature,
+            average: tenths(averageTemperature),
+            minimum: tenths(coldest?.temperature),
             minimumName: coldest?.name,
+            soc: soc?.rounded(),
+            houseVoltage: tenths(houseVoltage),
+            windSpeed: windSpeed?.rounded(),
+            windDirection: trueWind?.rounded(),
             updatedAt: Date(timeIntervalSince1970: reportedAt / 1000)
         )
-        let old = ComplicationData.load()
         // The phone sends often; only redraw when the face would change, or
         // often enough that the values don't expire.
-        if let old, old.average.map({ ($0 * 10).rounded() }) == new.average.map({ ($0 * 10).rounded() }),
-           old.minimum == new.minimum, old.minimumName == new.minimumName,
+        if var old = ComplicationData.load(),
            new.updatedAt.timeIntervalSince(old.updatedAt) < 15 * 60 {
-            return
+            old.updatedAt = new.updatedAt
+            if old == new { return }
         }
         new.save()
         WidgetCenter.shared.reloadAllTimelines()

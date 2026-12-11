@@ -5,31 +5,35 @@ import WidgetKit
 /// current one.
 private let maxAge: TimeInterval = 3 * 60 * 60
 
-struct TempEntry: TimelineEntry {
+struct BoatEntry: TimelineEntry {
     let date: Date
     let data: ComplicationData?
 }
 
-struct TempProvider: TimelineProvider {
+struct BoatProvider: TimelineProvider {
     private var sample: ComplicationData {
-        ComplicationData(average: 18.4, minimum: 12.1, minimumName: "Voorin", updatedAt: Date())
+        ComplicationData(
+            average: 18.4, minimum: 12.1, minimumName: "Voorin",
+            soc: 82, houseVoltage: 13.1, windSpeed: 14, windDirection: 225,
+            updatedAt: Date()
+        )
     }
 
-    func placeholder(in context: Context) -> TempEntry {
-        TempEntry(date: Date(), data: sample)
+    func placeholder(in context: Context) -> BoatEntry {
+        BoatEntry(date: Date(), data: sample)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (TempEntry) -> Void) {
-        completion(TempEntry(date: Date(), data: context.isPreview ? sample : current(at: Date())))
+    func getSnapshot(in context: Context, completion: @escaping (BoatEntry) -> Void) {
+        completion(BoatEntry(date: Date(), data: context.isPreview ? sample : current(at: Date())))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<TempEntry>) -> Void) {
+    func getTimeline(in context: Context, completion: @escaping (Timeline<BoatEntry>) -> Void) {
         let now = Date()
         let data = current(at: now)
-        var entries = [TempEntry(date: now, data: data)]
+        var entries = [BoatEntry(date: now, data: data)]
         // A second entry blanks the value once it gets too old.
         if let data {
-            entries.append(TempEntry(date: data.updatedAt.addingTimeInterval(maxAge), data: nil))
+            entries.append(BoatEntry(date: data.updatedAt.addingTimeInterval(maxAge), data: nil))
         }
         // The watch app asks for a reload whenever new values arrive.
         completion(Timeline(entries: entries, policy: .never))
@@ -51,16 +55,31 @@ private func tempColor(_ t: Double?) -> Color {
     return .green
 }
 
-private struct TempComplicationView: View {
+/// Same scale as the phone's battery readouts.
+private func batteryColor(_ pct: Double?) -> Color {
+    guard let pct else { return .gray }
+    return pct > 50 ? .green : pct > 20 ? .orange : .red
+}
+
+private func degrees(_ t: Double?) -> String {
+    t.map { String(format: "%.1f°", $0) } ?? "--"
+}
+
+private func compassPoint(_ direction: Double?) -> String? {
+    guard let direction else { return nil }
+    let points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    let index = Int((direction / 45).rounded()) % points.count
+    return points[(index + points.count) % points.count]
+}
+
+private struct ComplicationView: View {
     @Environment(\.widgetFamily) private var family
 
-    let title: String // "AVG" or "MIN"
-    let value: Double?
-    let detail: String?
-
-    private var text: String {
-        value.map { String(format: "%.1f°", $0) } ?? "--"
-    }
+    let title: String // short, for the small shapes
+    let heading: String // for the rectangular shape
+    let text: String
+    let color: Color
+    var detail: String? = nil
 
     var body: some View {
         content.containerBackground(.clear, for: .widget)
@@ -74,17 +93,17 @@ private struct TempComplicationView: View {
             Text(text)
                 .font(.system(.title3, design: .rounded).bold())
                 .minimumScaleFactor(0.5)
-                .foregroundStyle(tempColor(value))
+                .foregroundStyle(color)
                 .widgetAccentable()
                 .widgetLabel(title)
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 0) {
-                Text("\(title) TEMP")
+                Text(heading)
                     .font(.caption2.bold())
                     .foregroundStyle(.secondary)
                 Text(text)
                     .font(.system(.title, design: .rounded).bold())
-                    .foregroundStyle(tempColor(value))
+                    .foregroundStyle(color)
                     .widgetAccentable()
                 if let detail {
                     Text(detail).font(.caption2).lineLimit(1)
@@ -101,7 +120,7 @@ private struct TempComplicationView: View {
                         .font(.system(size: 17, weight: .bold, design: .rounded))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                        .foregroundStyle(tempColor(value))
+                        .foregroundStyle(color)
                         .widgetAccentable()
                 }
                 .padding(.horizontal, 2)
@@ -116,8 +135,9 @@ private let families: [WidgetFamily] = [
 
 struct AverageTempWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "AverageTemp", provider: TempProvider()) { entry in
-            TempComplicationView(title: "AVG", value: entry.data?.average, detail: nil)
+        StaticConfiguration(kind: "AverageTemp", provider: BoatProvider()) { entry in
+            let value = entry.data?.average
+            ComplicationView(title: "AVG", heading: "AVG TEMP", text: degrees(value), color: tempColor(value))
         }
         .configurationDisplayName("Average temp")
         .description("Average temperature on board.")
@@ -127,11 +147,55 @@ struct AverageTempWidget: Widget {
 
 struct MinTempWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "MinTemp", provider: TempProvider()) { entry in
-            TempComplicationView(title: "MIN", value: entry.data?.minimum, detail: entry.data?.minimumName)
+        StaticConfiguration(kind: "MinTemp", provider: BoatProvider()) { entry in
+            let value = entry.data?.minimum
+            ComplicationView(title: "MIN", heading: "MIN TEMP", text: degrees(value), color: tempColor(value),
+                             detail: entry.data?.minimumName)
         }
         .configurationDisplayName("Min temp")
         .description("Lowest temperature on board.")
+        .supportedFamilies(families)
+    }
+}
+
+struct BatteryWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Battery", provider: BoatProvider()) { entry in
+            let soc = entry.data?.soc
+            ComplicationView(title: "BATT", heading: "BATTERY",
+                             text: soc.map { String(format: "%.0f%%", $0) } ?? "--",
+                             color: batteryColor(soc))
+        }
+        .configurationDisplayName("Battery charge")
+        .description("House battery state of charge.")
+        .supportedFamilies(families)
+    }
+}
+
+struct HouseVoltageWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HouseVoltage", provider: BoatProvider()) { entry in
+            ComplicationView(title: "HOUSE", heading: "HOUSE VOLTAGE",
+                             text: entry.data?.houseVoltage.map { String(format: "%.1fV", $0) } ?? "--",
+                             color: .primary)
+        }
+        .configurationDisplayName("House voltage")
+        .description("House battery voltage.")
+        .supportedFamilies(families)
+    }
+}
+
+struct WindWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Wind", provider: BoatProvider()) { entry in
+            let from = compassPoint(entry.data?.windDirection)
+            ComplicationView(title: from ?? "WIND", heading: "WIND km/h",
+                             text: entry.data?.windSpeed.map { String(format: "%.0f", $0) } ?? "--",
+                             color: .cyan,
+                             detail: from.map { "from \($0)" })
+        }
+        .configurationDisplayName("Wind")
+        .description("Wind speed (km/h) and true direction.")
         .supportedFamilies(families)
     }
 }
@@ -141,5 +205,8 @@ struct CarpeDiemWidgets: WidgetBundle {
     var body: some Widget {
         AverageTempWidget()
         MinTempWidget()
+        BatteryWidget()
+        HouseVoltageWidget()
+        WindWidget()
     }
 }

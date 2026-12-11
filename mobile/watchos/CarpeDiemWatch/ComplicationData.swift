@@ -7,6 +7,13 @@ struct ComplicationData: Codable, Equatable {
     var average: Double?
     var minimum: Double?
     var minimumName: String?
+    /// Battery state of charge, percent.
+    var soc: Double?
+    var houseVoltage: Double?
+    /// km/h
+    var windSpeed: Double?
+    /// True direction the wind comes from, degrees.
+    var windDirection: Double?
     /// When the boat reported these values.
     var updatedAt: Date
 

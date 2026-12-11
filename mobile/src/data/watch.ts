@@ -65,6 +65,7 @@ export function buildWatchPayload(input: WatchPayloadInput) {
     speed: num(data, 'Speed'),
     trueWind: num(data, 'WindspeedCalculatedRecalibrated'),
     relativeWind: num(data, 'WindspeedCalculatedAsExperienced'),
+    windSpeed: num(data, 'BresserWindAverageSpeed'), // km/h
     soc: num(data, 'Battery SOC (%)'),
     houseVoltage: num(data, 'Battery0 Voltage (V)'),
     starterVoltage: num(data, 'Starter battery (V)'),
