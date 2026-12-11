@@ -6,7 +6,7 @@
     "production": {
       "autoIncrement": true,
       "ios": {
-        "image": "latest"
+        "image": "sdk-57"
       }
     },
     "android-apk": {
