@@ -1,5 +1,6 @@
 import Foundation
 import WatchConnectivity
+import WidgetKit
 
 struct WatchTemperature: Identifiable {
     let id: String
@@ -69,6 +70,37 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
                     inAverage: item["inAverage"] as? Bool ?? true
                 )
             }
+            updateComplications(reportedAt: context["boatReportedAt"] as? Double ?? timestamp)
         }
+    }
+
+    /// Mean of the sensors that currently have a reading, leaving out the
+    /// ones flagged inAverage == false (the console sensor).
+    var averageTemperature: Double? {
+        let values = temperatures.filter { $0.inAverage }.compactMap { $0.temperature }
+        return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+    }
+
+    /// `reportedAt` is in milliseconds since 1970.
+    private func updateComplications(reportedAt: Double) {
+        let coldest = temperatures
+            .filter { $0.inAverage && $0.temperature != nil }
+            .min { $0.temperature! < $1.temperature! }
+        let new = ComplicationData(
+            average: averageTemperature,
+            minimum: coldest?.temperature,
+            minimumName: coldest?.name,
+            updatedAt: Date(timeIntervalSince1970: reportedAt / 1000)
+        )
+        let old = ComplicationData.load()
+        // The phone sends often; only redraw when the face would change, or
+        // often enough that the values don't expire.
+        if let old, old.average.map({ ($0 * 10).rounded() }) == new.average.map({ ($0 * 10).rounded() }),
+           old.minimum == new.minimum, old.minimumName == new.minimumName,
+           new.updatedAt.timeIntervalSince(old.updatedAt) < 15 * 60 {
+            return
+        }
+        new.save()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }

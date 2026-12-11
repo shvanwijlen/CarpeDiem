@@ -7,7 +7,7 @@ import { fmt, num } from '../data/format';
 import { useCarpe } from '../data/store';
 import type { CarpeData } from '../data/types';
 import { colors, fonts } from '../theme';
-import { batteryColor, ScreenScroll, tempColor, useCardWidth } from './common';
+import { batteryColor, ScreenScroll, useCardWidth } from './common';
 
 interface Sensor {
   name: string;
@@ -41,12 +41,21 @@ const TECHNICAL: Sensor[] = [
   { name: 'ENGINE ROOM PROBE', temp: 'Engine room (C)' },
 ];
 
+// Below 0 red (frost), 0-5 blue, above 5 green, above 35 orange (hot).
+function sensorColor(t: number | null): string {
+  if (t === null) return colors.neutral;
+  if (t < 0) return colors.danger;
+  if (t <= 5) return colors.secondary;
+  if (t > 35) return colors.warn;
+  return colors.ok;
+}
+
 function SensorCard({ s, data, width }: { s: Sensor; data: CarpeData; width: number }) {
   const t = num(data, s.temp);
   const h = s.humidity ? num(data, s.humidity) : null;
   const pct = s.battery ? num(data, s.battery) : null;
   const volts = s.batteryVolts ? num(data, s.batteryVolts) : null;
-  const c = tempColor(t);
+  const c = sensorColor(t);
   return (
     <View style={{ width }}>
       <Panel glow={c} style={{ flex: 1 }}>

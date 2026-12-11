@@ -124,13 +124,6 @@ private struct StabilityRow: View {
 private struct TemperaturesView: View {
     @EnvironmentObject var model: WatchModel
 
-    /// Mean of the sensors that currently have a reading, leaving out the
-    /// ones flagged inAverage == false (the console sensor).
-    private var average: Double? {
-        let values = model.temperatures.filter { $0.inAverage }.compactMap { $0.temperature }
-        return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
-    }
-
     var body: some View {
         TabView {
             VStack(spacing: 0) {
@@ -139,7 +132,7 @@ private struct TemperaturesView: View {
                     .foregroundStyle(.secondary)
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
-                Text(average.map { String(format: "%.1f°", $0) } ?? "--")
+                Text(model.averageTemperature.map { String(format: "%.1f°", $0) } ?? "--")
                     .font(.system(size: 110, weight: .bold, design: .rounded).monospacedDigit())
                     .minimumScaleFactor(0.3)
                     .lineLimit(1)
