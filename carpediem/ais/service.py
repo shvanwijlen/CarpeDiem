@@ -46,7 +46,7 @@ def log_vessel_proximity(r: VesselProximity) -> None:
 
 class AisService:
     def __init__(self) -> None:
-        self.tracker = VesselTracker()
+        self.tracker = VesselTracker(name_cache_file=config.ais.name_cache_file)
         self.reader = EmtrakReader(self.tracker)
         self.aisstream = AisStreamClient(self.tracker, self.reader.own_position)
 

@@ -16,13 +16,18 @@ result, which a renderer can use to bold/highlight it.
 """
 from __future__ import annotations
 
+import json
 import math
+import os
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Dict, List, Optional
 from carpediem.logging_setup import log
 
 STALE_TIMEOUT_SECONDS = 600  # drop a vessel if not heard from in 10 min, matches original
+MAX_CACHED_NAMES = 5000  # AISstream's ~100 km box sees plenty of ships; cap the file
+NAME_CACHE_FLUSH_SECONDS = 60
 
 # TODO-derived defaults (see module docstring) - tune to taste.
 DEFAULT_RANGE_KM = 1.0
@@ -73,13 +78,59 @@ def bearing_to(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 class VesselTracker:
-    def __init__(self) -> None:
+    def __init__(self, name_cache_file: Optional[Path] = None) -> None:
         self._vessels: Dict[int, Vessel] = {}
+        # MMSI -> name, outlives pruning and (when a file is given) restarts.
+        self._names: Dict[int, str] = {}
+        self._name_cache_file = name_cache_file
+        self._names_dirty = False
+        self._last_flush = time.monotonic()
+        self._load_names()
+
+    # ---- persistent name cache ----
+
+    def _load_names(self) -> None:
+        if self._name_cache_file is None:
+            return
+        try:
+            raw = json.loads(self._name_cache_file.read_text(encoding="utf-8"))
+            self._names = {int(k): str(v) for k, v in raw.items() if v}
+            log(9, f"Vessel name cache: loaded {len(self._names)} names")
+        except FileNotFoundError:
+            pass
+        except Exception as exc:  # corrupt file etc. - start empty, it will be rewritten
+            log(9, f"Vessel name cache: could not load {self._name_cache_file}: {exc}")
+
+    def _remember_name(self, mmsi: int, name: str) -> None:
+        if self._names.get(mmsi) == name:
+            return
+        self._names.pop(mmsi, None)  # re-insert so the most recently updated is last
+        self._names[mmsi] = name
+        while len(self._names) > MAX_CACHED_NAMES:
+            del self._names[next(iter(self._names))]  # drop oldest
+        self._names_dirty = True
+
+    def flush_names(self, force: bool = False) -> None:
+        """Write the cache if changed. Throttled so a burst of name
+        broadcasts doesn't hammer the Pi's SD card."""
+        if self._name_cache_file is None or not self._names_dirty:
+            return
+        now = time.monotonic()
+        if not force and now - self._last_flush < NAME_CACHE_FLUSH_SECONDS:
+            return
+        self._last_flush = now
+        try:
+            tmp = self._name_cache_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({str(k): v for k, v in self._names.items()}), encoding="utf-8")
+            os.replace(tmp, self._name_cache_file)  # atomic: no half-written file on power loss
+            self._names_dirty = False
+        except Exception as exc:
+            log(9, f"Vessel name cache: could not save: {exc}")
 
     def update_position(self, mmsi: int, lat: float, lon: float, sog_knots: float, cog_deg: float) -> None:
         v = self._vessels.get(mmsi)
         if v is None:
-            v = Vessel(mmsi=mmsi)
+            v = Vessel(mmsi=mmsi, name=self._names.get(mmsi))
             self._vessels[mmsi] = v
         v.lat, v.lon, v.sog_knots, v.cog_deg = lat, lon, sog_knots, cog_deg
         v.last_seen = time.monotonic()
@@ -97,6 +148,7 @@ class VesselTracker:
 
         v.name = name
         v.last_seen = time.monotonic()
+        self._remember_name(mmsi, name)
 
     def set_name_from_aisstream(self, mmsi: int, name: str) -> None:
         """Like set_name, but for names coming from AISstream.io rather
@@ -107,9 +159,11 @@ class VesselTracker:
         sitting in Leiden). Only attach the name to a vessel em-trak has
         already recorded locally, and don't touch last_seen - a
         recurring name broadcast shouldn't keep an otherwise-stale vessel
-        from being pruned."""
+        from being pruned. The name itself is always cached though, so
+        when that vessel does turn up nearby it is named immediately."""
         if not name:
             return
+        self._remember_name(mmsi, name)
         v = self._vessels.get(mmsi)
         if v is None:
             return  # not something em-trak has actually seen nearby
@@ -124,6 +178,7 @@ class VesselTracker:
         stale = [mmsi for mmsi, v in self._vessels.items() if now - v.last_seen > STALE_TIMEOUT_SECONDS]
         for mmsi in stale:
             del self._vessels[mmsi]
+        self.flush_names()
 
     def nearby(
         self,

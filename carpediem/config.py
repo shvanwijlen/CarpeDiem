@@ -186,6 +186,10 @@ class AisConfig:
     feed)."""
 
     max_range_km: float = field(default_factory=lambda: _float("CARPEDIEM_AIS_MAX_RANGE_KM", 5.0))
+    # Persistent MMSI -> vessel name cache, so a vessel seen before gets its
+    # name immediately instead of waiting for its next static-data broadcast.
+    name_cache_file: Path = field(default_factory=lambda: Path(_str(
+        "CARPEDIEM_AIS_NAME_CACHE_FILE", "./vessel_name_cache.json")))
 
 
 @dataclass
