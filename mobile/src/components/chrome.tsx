@@ -2,13 +2,14 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Animated, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 
 import { ago } from '../data/format';
 import { useCarpe } from '../data/store';
 import type { CarpeData, ConnectionStatus, SystemMetrics } from '../data/types';
 import { colors, fonts } from '../theme';
+import { VERSION_LABEL } from '../version';
 import { SysPopup } from './SysPopup';
 import { IconName, Led, LedState, NATIVE_DRIVER } from './ui';
 
@@ -40,6 +41,15 @@ const STATUS_LOOK: Record<ConnectionStatus, { text: string; color: string; led: 
   connecting: { text: 'LINKING', color: colors.secondary, led: 'warn' },
 };
 
+function showVersion() {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') window.alert(`Carpe Diem ${VERSION_LABEL}`);
+    return;
+  }
+  Haptics.selectionAsync().catch(() => {});
+  Alert.alert('Carpe Diem', `Version ${VERSION_LABEL.slice(1)}`);
+}
+
 export function Header({ title, onSettings }: { title: string; onSettings: () => void }) {
   const { status, lastUpdated } = useCarpe();
   const [now, setNow] = useState(() => new Date());
@@ -52,7 +62,9 @@ export function Header({ title, onSettings }: { title: string; onSettings: () =>
   return (
     <View style={styles.header}>
       <View style={{ flex: 1 }}>
-        <Text style={styles.brand}>CARPE DIEM</Text>
+        <Pressable onPress={showVersion} hitSlop={8} accessibilityLabel="About Carpe Diem">
+          <Text style={styles.brand}>CARPE DIEM</Text>
+        </Pressable>
         <Text style={styles.screenTitle}>{title}</Text>
       </View>
       <View style={{ alignItems: 'flex-end', gap: 6 }}>

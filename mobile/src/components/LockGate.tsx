@@ -6,6 +6,7 @@ import { AppState, Modal, Platform, Pressable, StyleSheet, Text, View } from 're
 import { opensAnyway, shouldRelock } from '../data/lockPolicy';
 import { useCarpe } from '../data/store';
 import { colors, fonts } from '../theme';
+import { VERSION_LABEL } from '../version';
 import { Backdrop } from './chrome';
 
 // Dev-only: EXPO_PUBLIC_LOCK_PREVIEW=1 forces the lock screen on, so it can
@@ -103,6 +104,7 @@ function LockScreen({ interactive, message, onUnlock, onSkip }: {
       </View>
       <Text style={styles.brand}>CARPE DIEM</Text>
       <Text style={styles.sub}>{interactive ? 'LOCKED' : 'PRIVATE'}</Text>
+      <Text style={styles.version}>{VERSION_LABEL}</Text>
 
       {interactive ? (
         <View style={{ alignItems: 'center', gap: 14, marginTop: 34 }}>
@@ -134,6 +136,7 @@ const styles = StyleSheet.create({
     textShadowColor: colors.accent, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 16,
   },
   sub: { fontFamily: fonts.labelBold, fontSize: 14, letterSpacing: 7, color: colors.textDim, marginTop: 6 },
+  version: { fontFamily: fonts.body, fontSize: 12, letterSpacing: 2, color: colors.textDim, marginTop: 10 },
   button: {
     flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.accent, borderRadius: 14,
     paddingHorizontal: 34, paddingVertical: 14,

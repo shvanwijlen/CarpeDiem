@@ -3,7 +3,7 @@ import { Rajdhani_500Medium, Rajdhani_600SemiBold, Rajdhani_700Bold } from '@exp
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import React, { useState } from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Backdrop, Header, StatusStrip, TabBar, TabDef } from './src/components/chrome';
@@ -18,6 +18,7 @@ import { SettingsModal } from './src/screens/SettingsModal';
 import { TempsScreen } from './src/screens/TempsScreen';
 import { WeatherScreen } from './src/screens/WeatherScreen';
 import { colors } from './src/theme';
+import { VERSION_LABEL } from './src/version';
 
 // Same seven tabs, in the same order, as the Pi HMI's top bar.
 const TABS: (TabDef & { title: string; screen: React.ComponentType })[] = [
@@ -67,6 +68,8 @@ export default function App() {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
         <ActivityIndicator color={colors.accent} />
+        {/* Fonts aren't loaded yet, so this one line uses the system font. */}
+        <Text style={{ color: colors.textDim, fontSize: 12, letterSpacing: 2, marginTop: 14 }}>{VERSION_LABEL}</Text>
       </View>
     );
   }
