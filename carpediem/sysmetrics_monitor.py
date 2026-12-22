@@ -15,6 +15,7 @@ warn/crit coloring can't drift apart between displays.
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 from dataclasses import dataclass
 from typing import Optional
@@ -40,6 +41,13 @@ class SysMetrics:
     disk_used_percent: float
     status: Status
     cpu_temp_c: Optional[float] = None  # None where the platform has no sensor (e.g. Windows dev machine)
+    # USB stick (config.sysmetrics.usb_path). usb_mounted None = not monitored
+    # (off, or the path doesn't exist); False = the folder is there but nothing
+    # is mounted on it, so the free space would really be the SD card's.
+    usb_mounted: Optional[bool] = None
+    usb_free_gb: Optional[float] = None
+    usb_total_gb: Optional[float] = None
+    usb_used_percent: Optional[float] = None
 
 
 def _level(value: float, warn: float, crit: float) -> Status:
@@ -70,6 +78,24 @@ def read_cpu_temp_c() -> Optional[float]:
             return int(f.read().strip()) / 1000.0
     except (OSError, ValueError):
         return None
+
+
+def read_usb(path: str) -> tuple[Optional[bool], Optional[float], Optional[float], Optional[float]]:
+    """(mounted, free_gb, total_gb, used_percent) of the USB stick at `path`.
+    (None, None, None, None) when it isn't monitored: turned off with an empty
+    path, or the path doesn't exist (dev machine). (False, ...) when the folder
+    exists but no drive is mounted on it - disk_usage() would then silently
+    report the SD card, so that case is reported as "not mounted" instead."""
+    if not path or not os.path.exists(path):
+        return None, None, None, None
+    if not os.path.ismount(path):
+        return False, None, None, None
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError:  # a stick that is dropping off the bus can fail here
+        return False, None, None, None
+    used_percent = usage.used / usage.total * 100 if usage.total else 0.0
+    return True, usage.free / (1024 ** 3), usage.total / (1024 ** 3), used_percent
 
 
 _SEVERITY = {"ok": 0, "warn": 1, "crit": 2}
@@ -103,11 +129,16 @@ class SysMetricsMonitor:
         disk_used_percent = disk.used / disk.total * 100 if disk.total else 0.0
 
         cpu_temp_c = read_cpu_temp_c()
+        usb_mounted, usb_free_gb, usb_total_gb, usb_used_percent = read_usb(cfg.usb_path)
         levels = [
             _level(cpu_percent, cfg.cpu_warn_percent, cfg.cpu_crit_percent),
             _level(vm.percent, cfg.mem_warn_percent, cfg.mem_crit_percent),
             _level(disk_used_percent, cfg.disk_warn_percent, cfg.disk_crit_percent),
         ]
+        if usb_mounted is False:
+            levels.append("crit")  # logs, tracks and the repo have nowhere to go
+        elif usb_used_percent is not None:
+            levels.append(_level(usb_used_percent, cfg.usb_warn_percent, cfg.usb_crit_percent))
         # A hot Pi turns the LED too. No sensor (None) simply doesn't
         # count - a missing reading must never look like a fault.
         if cpu_temp_c is not None:
@@ -124,6 +155,10 @@ class SysMetricsMonitor:
             disk_used_percent=disk_used_percent,
             status=status,
             cpu_temp_c=cpu_temp_c,
+            usb_mounted=usb_mounted,
+            usb_free_gb=usb_free_gb,
+            usb_total_gb=usb_total_gb,
+            usb_used_percent=usb_used_percent,
         )
         self._latest = metrics
         return metrics
@@ -158,7 +193,7 @@ class SysRow:
 
 
 def summary_rows(m: SysMetrics) -> list[SysRow]:
-    """The four lines of the SYS popup. Each row's level uses the same
+    """The lines of the SYS popup (CPU, MEMORY, DISK, USB when monitored, TEMP). Each row's level uses the same
     thresholds that drive the SYS LED (see sample()), so the popup always
     shows which line is responsible for a non-green lamp."""
     cfg = config.sysmetrics
@@ -171,6 +206,12 @@ def summary_rows(m: SysMetrics) -> list[SysRow]:
                _level(m.disk_used_percent, cfg.disk_warn_percent, cfg.disk_crit_percent),
                min(1.0, m.disk_used_percent / 100)),
     ]
+    if m.usb_mounted is False:
+        rows.append(SysRow("USB", "NOT MOUNTED", "crit", None))
+    elif m.usb_used_percent is not None and m.usb_free_gb is not None:
+        rows.append(SysRow("USB", f"{m.usb_used_percent:.0f}%   {m.usb_free_gb:.1f} GB free",
+                           _level(m.usb_used_percent, cfg.usb_warn_percent, cfg.usb_crit_percent),
+                           min(1.0, m.usb_used_percent / 100)))
     if m.cpu_temp_c is None:
         rows.append(SysRow("TEMP", "n/a", "ok", None))
     else:

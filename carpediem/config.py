@@ -390,6 +390,13 @@ class SysMetricsConfig:
     # 80C, and the GPU throttles too from 85C - so warn at 70C (getting
     # close, worth a look at cooling/ventilation) and crit at 80C
     # (throttling has begun and the Pi is slowing itself down).
+    # The USB stick that holds the repo, .env, logs and tracks (see README
+    # "Read-only root"). Its used% is checked like the main disk's. Empty
+    # string turns the USB check off; a path that doesn't exist at all
+    # (e.g. a dev machine) is skipped quietly.
+    usb_path: str = field(default_factory=lambda: _str("CARPEDIEM_SYSMETRICS_USB_PATH", "/mnt/data"))
+    usb_warn_percent: float = field(default_factory=lambda: _float("CARPEDIEM_SYSMETRICS_USB_WARN_PERCENT", 80.0))
+    usb_crit_percent: float = field(default_factory=lambda: _float("CARPEDIEM_SYSMETRICS_USB_CRIT_PERCENT", 95.0))
     cpu_temp_warn_c: float = field(default_factory=lambda: _float("CARPEDIEM_SYSMETRICS_TEMP_WARN_C", 70.0))
     cpu_temp_crit_c: float = field(default_factory=lambda: _float("CARPEDIEM_SYSMETRICS_TEMP_CRIT_C", 80.0))
 
